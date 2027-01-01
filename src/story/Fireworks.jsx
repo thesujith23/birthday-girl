@@ -296,6 +296,104 @@ function SkyWish() {
   )
 }
 
+/* ---------------------------------------------------------------- floating sky lanterns */
+
+// Warm paper lanterns that rise and drift across the whole sky after the message opens.
+function useLanterns() {
+  return useMemo(() => {
+    const R = rng(4242)
+    const COUNT = 120
+    const c = PATH.getPointAt(CAKE.p)
+    let ox = CAKE.x - c.x, oz = CAKE.z - c.z
+    const l = Math.hypot(ox, oz) || 1
+    ox /= l; oz /= l
+    const px = -oz, pz = ox
+
+    const pal = [
+      [1.0, 0.62, 0.26], [1.0, 0.46, 0.2], [1.0, 0.78, 0.42],
+      [1.0, 0.44, 0.52], [1.0, 0.88, 0.62], [1.0, 0.56, 0.3],
+    ]
+    const pos = new Float32Array(COUNT * 3), col = new Float32Array(COUNT * 3), dat = new Float32Array(COUNT * 4)
+    for (let i = 0; i < COUNT; i++) {
+      const d = 6 + R() * 80
+      const spread = 12 + d * 0.85
+      const side = (R() - 0.5) * 2 * spread
+      pos.set([CAKE.x + ox * d + px * side, CAKE.y, CAKE.z + oz * d + pz * side], i * 3)
+      const cc = pal[Math.floor(R() * pal.length)]
+      col.set([cc[0], cc[1], cc[2]], i * 3)
+      dat.set([R(), 0.3 + R() * 0.45, 1.8 + R() * 1.9, R()], i * 4)
+    }
+
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    g.setAttribute('aCol', new THREE.BufferAttribute(col, 3))
+    g.setAttribute('aDat', new THREE.BufferAttribute(dat, 4))
+
+    const m = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: {
+        uAge: { value: -1 },
+        uPx: { value: 600 },
+        uDim: { value: 1 },
+      },
+      vertexShader: /* glsl */ `
+        uniform float uAge, uPx;
+        attribute vec3 aCol;
+        attribute vec4 aDat; // seed, rise speed, size, start height offset
+        varying vec3 vCol; varying float vA;
+        void main() {
+          vec3 p = position;
+          // rise slowly and wrap around, so lanterns keep coming from the horizon
+          float h = mod(aDat.w * 34.0 + uAge * aDat.y, 34.0);
+          p.y += 2.0 + h;
+          p.x += sin(uAge * 0.35 + aDat.x * 40.0) * 1.6;
+          p.z += cos(uAge * 0.28 + aDat.x * 55.0) * 1.6;
+          // fade in one by one a little after the message card, and fade at the wrap ends
+          float appear = smoothstep(0.0, 2.5, uAge - 2.0 - aDat.x * 3.5);
+          float wrapFade = smoothstep(0.0, 2.5, h) * (1.0 - smoothstep(31.0, 34.0, h));
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          float size = aDat.z * uPx / max(-mv.z, 1.0);
+          gl_PointSize = clamp(size, 2.5, 130.0);
+          vCol = aCol;
+          vA = appear * wrapFade * (0.86 + 0.14 * sin(uAge * 3.0 + aDat.x * 30.0));
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uDim;
+        varying vec3 vCol; varying float vA;
+        void main() {
+          vec2 q = gl_PointCoord - vec2(0.5);
+          float v = -q.y * 2.0; // -1 bottom .. 1 top
+          float halfW = mix(0.30, 0.22, smoothstep(-0.9, 0.9, v));
+          float ax = abs(q.x) / halfW;
+          // paper body: soft rounded shape, a little narrower at the top
+          float body = smoothstep(1.0, 0.78, ax) * smoothstep(-0.82, -0.55, v) * (1.0 - smoothstep(0.62, 0.86, v));
+          float core = exp(-6.0 * (ax * ax * 0.6 + (v + 0.15) * (v + 0.15) * 1.6));
+          float halo = smoothstep(0.34, 0.08, length(q));
+          float a = (body * (0.5 + 0.6 * core) + halo * 0.2) * vA;
+          vec3 col = mix(vCol, vec3(1.0, 0.94, 0.72), core * 0.55);
+          gl_FragColor = vec4(col * a * 1.7 * uDim, 1.0);
+        }`,
+    })
+    return { geo: g, mat: m }
+  }, [])
+}
+
+function SkyLanterns() {
+  const { geo, mat } = useLanterns()
+  const { camera, size, gl } = useThree()
+
+  useFrame(() => {
+    const st = useValley.getState()
+    const age = st.blown ? live.time - st.blowTime : -1
+    mat.uniforms.uAge.value = age
+    mat.uniforms.uPx.value = (size.height * gl.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))
+    mat.uniforms.uDim.value = 1 - 0.35 * wishPhase(age).on
+  })
+
+  return <points geometry={geo} material={mat} frustumCulled={false} renderOrder={4} />
+}
+
 /* ---------------------------------------------------------------- both together */
 
 export default function Fireworks() {
@@ -312,6 +410,7 @@ export default function Fireworks() {
   return (
     <>
       <points geometry={geo} material={mat} frustumCulled={false} />
+      <SkyLanterns />
       <SkyWish />
     </>
   )
