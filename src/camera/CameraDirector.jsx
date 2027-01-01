@@ -176,7 +176,7 @@ export default function CameraDirector() {
       touch.lastY = t.clientY
       touch.lastT = now
       leaveFocus()
-      walkBy(-stepY * 0.00018)
+      walkBy(-stepY * 0.00009)
       s.yawT = touch.yaw - dx * 0.0045
       s.lastInput = live.time
       // mouse-pointer look is off on touch
@@ -194,7 +194,7 @@ export default function CameraDirector() {
         return
       }
       // glide on after the finger lifts
-      s.touchVel = clamp(t0.vy * 1000 * 0.3, -0.1, 0.1)
+      s.touchVel = clamp(t0.vy * 1000 * 0.15, -0.05, 0.05)
       s.lastInput = live.time
     }
     const onTouchCancel = () => { touch = null; s.touching = false; s.touchVel = 0 }
@@ -241,7 +241,7 @@ export default function CameraDirector() {
       const holdCake = Math.abs(s.pT - CAKE.p) < 0.034
       if (s.intro >= 1 && !state.focus && !holdCake) s.pT = Math.min(WALK_MAX, s.pT + dt * 0.0016)
     }
-    s.p = damp(s.p, s.pT, 1.6, dt)
+    s.p = damp(s.p, s.pT, 1.2, dt)
     // the view follows the cursor slightly, on top of any drag-look
     s.cxS = damp(s.cxS, s.cx, 2, dt)
     s.cyS = damp(s.cyS, s.cy, 2, dt)
